@@ -1,7 +1,7 @@
 """
 This is a testing code written by Enoch Lu
 
-Version - 3.2 (2026/04/05)
+Version - 4.0 (2026/11/28)
 
 Disclaimer:
 This script is provided "as is", without any warranty. 
@@ -11,7 +11,6 @@ or issues caused by using this script. Use at your own risk.
 
 from selenium import webdriver
 from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 
@@ -27,9 +26,9 @@ import time
 from datetime import datetime, date
 
 import os
-import sys
+import re
 
-EXPIRY_DATE = date(2026, 11, 1) 
+EXPIRY_DATE = date(2030, 11, 1) 
 
 age_hint = "不得小於18或大於99"
 date_hint = "月/日/年（勿超過今日日期）"
@@ -52,6 +51,42 @@ def on_focusout(event, entry, placeholder):
         entry.insert(0, placeholder)
         entry.config(fg='grey')
 
+def format_date(event):
+    if event.keysym in ("BackSpace", "Delete"):
+        return
+
+    entry = event.widget
+    value = entry.get()
+
+    if value == date_hint:
+        return
+
+    digits = ''.join(c for c in value if c in "0123456789")[:8]
+
+    formatted = digits[:2]
+
+    if len(digits) >= 2:
+        formatted += "/" + digits[2:4]
+
+    if len(digits) >= 4:
+        formatted += "/" + digits[4:8]
+
+    if value != formatted:
+        entry.delete(0, "end")
+        entry.insert(0, formatted)
+
+def validate_date(value):
+    if not re.fullmatch(r"[0-9]{2}/[0-9]{2}/[0-9]{4}", value):
+        raise ValueError("日期格式必須為 MM/DD/YYYY")
+
+    try:
+        parsed_date = datetime.strptime(value, "%m/%d/%Y").date()
+    except ValueError:
+        raise ValueError("輸入的日期不存在") from None
+
+    if parsed_date > date.today():
+        raise ValueError("到訪日期不得超過今日日期")
+
 RETRY_EXCEPTIONS = (
     TimeoutException,
     StaleElementReferenceException,
@@ -72,19 +107,33 @@ def do(driver, action, max_retry=20, wait_time=5):
 
 def submit():
     global age, visit_date, times
+
     try:
+        if not age_entry.get().isdigit():
+            raise ValueError("年齡必須為整數")
+
         age = int(age_entry.get())
+
         if not 18 <= age <= 99:
-            raise ValueError
+            raise ValueError("年齡必須介於 18 至 99 歲")
+
         visit_date = date_entry.get()
+        validate_date(visit_date)
+
+        if not times_entry.get().isdigit():
+            raise ValueError("重複次數必須為整數")
+
         times = int(times_entry.get())
+
         if times <= 0:
-            raise ValueError
-    except ValueError:
-        tk.messagebox.showerror("輸入錯誤", "請確認年齡、日期與次數")
+            raise ValueError("重複次數必須大於 0")
+
+    except ValueError as e:
+        messagebox.showerror("輸入錯誤", str(e))
         return
+
     window.destroy()
-    auto()         
+    auto()      
 
 
 def auto():
@@ -286,6 +335,32 @@ def auto():
 
     driver.quit()
 
+def create_entry(parent, label, hint, row):
+    tk.Label(
+        parent,
+        text=label,
+        font=label_font,
+        bg="#FFFFFF"
+    ).grid(row=row, column=0, sticky="e", pady=10)
+
+    entry = tk.Entry(parent, font=entry_font, width=25)
+    entry.insert(0, hint)
+    entry.config(fg="grey")
+
+    entry.bind(
+        '<FocusIn>',
+        lambda event: on_entry_click(event, entry, hint)
+    )
+
+    entry.bind(
+        '<FocusOut>',
+        lambda event: on_focusout(event, entry, hint)
+    )
+
+    entry.grid(row=row, column=1, padx=10, pady=10)
+
+    return entry
+
 window = tk.Tk()
 window.title("User Input")
 
@@ -296,29 +371,19 @@ button_font = font.Font(family='Helvetica', size=14, weight='bold')
 frame = tk.LabelFrame(window, text="請輸入自訂參數：", padx=20, pady=20, font=label_font, bg="#FFFFFF")
 frame.grid(row=0, column=0, padx=20, pady=20)
 
-tk.Label(frame, text = "填卷者年齡：", font=label_font, bg="#FFFFFF").grid(row = 0, column = 0, sticky = "e", pady = 10)
-age_entry = tk.Entry(frame, font=entry_font, width=25)
-age_entry.insert(0, age_hint)
-age_entry.config(fg='grey') 
-age_entry.bind('<FocusIn>', lambda event: on_entry_click(event, age_entry, age_hint))
-age_entry.bind('<FocusOut>', lambda event: on_focusout(event, age_entry, age_hint))
-age_entry.grid(row = 0, column = 1, padx = 10, pady = 10)
+age_entry = create_entry(
+    frame, "填卷者年齡：", age_hint, 0
+)
 
-tk.Label(frame, text="到訪日期 (MM/DD/YYYY)：", font=label_font, bg="#FFFFFF").grid(row=1, column=0, sticky = "e", pady = 10)
-date_entry = tk.Entry(frame, font=entry_font, width=25)
-date_entry.insert(0, date_hint)
-date_entry.config(fg='grey')
-date_entry.bind('<FocusOut>', lambda event: on_focusout(event, date_entry, date_hint))
-date_entry.bind('<FocusIn>', lambda event: on_entry_click(event, date_entry, date_hint))
-date_entry.grid(row=1, column=1, padx = 10, pady = 10)
+date_entry = create_entry(
+    frame, "到訪日期 (MM/DD/YYYY)：", date_hint, 1
+)
 
-tk.Label(frame, text="重複次數：", font=label_font, bg="#FFFFFF").grid(row=2, column=0, sticky = "e", pady = 10)
-times_entry = tk.Entry(frame, font=entry_font, width=25)
-times_entry.insert(0, times_hint)
-times_entry.config(fg='grey')
-times_entry.bind('<FocusIn>', lambda event: on_entry_click(event, times_entry, times_hint))
-times_entry.bind('<FocusOut>', lambda event: on_focusout(event, times_entry, times_hint))
-times_entry.grid(row=2, column=1, padx = 10, pady = 10)
+times_entry = create_entry(
+    frame, "重複次數：", times_hint, 2
+)
+
+date_entry.bind('<KeyRelease>', format_date)
 
 submit_button = tk.Button(frame, text="送出", command=submit, font=button_font, bg="#003060", fg="white", width=10)
 submit_button.grid(row = 3, column = 1, pady = 10)
